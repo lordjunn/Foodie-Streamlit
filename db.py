@@ -6,8 +6,12 @@ import re
 from dateutil import parser
 from datetime import date, datetime
 
-CSV_PATH = Path(__file__).resolve().parent / "food.csv"
-IMAGE_BASE_URL = "https://lordjunn.github.io/Food-MMU/Logs/"
+try:
+    from config import LOCAL_CSV_PATH as CSV_PATH, IMAGE_BASE_URL
+except ImportError:
+    CSV_PATH = Path(__file__).resolve().parent / "food.csv"
+    IMAGE_BASE_URL = "https://lordjunn.github.io/Food-MMU/Logs/"
+
 MONTH_TO_NUM = {
     "Jan": 1,
     "Feb": 2,
@@ -22,6 +26,7 @@ MONTH_TO_NUM = {
     "Nov": 11,
     "Dec": 12,
 }
+NUM_TO_MONTH = {v: k for k, v in MONTH_TO_NUM.items()}
 
 STANDARD_COLUMNS = [
     "date",
@@ -93,7 +98,10 @@ def _normalize_image_url(value):
     if image_url.startswith(("http://", "https://")):
         return image_url
 
-    return IMAGE_BASE_URL + image_url.lstrip('/').replace('\\', '/')
+    clean_path = image_url.lstrip('/').replace('\\', '/')
+    if clean_path.startswith("images/"):
+        return f"https://raw.githubusercontent.com/lordjunn/Dine-With-Junn/main/{clean_path}"
+    return f"https://lordjunn.github.io/Food-MMU/Logs/{clean_path}"
 
 
 def _normalize_df(df: pd.DataFrame) -> pd.DataFrame:
@@ -187,7 +195,30 @@ def build_year_month_pairs(years, months):
     return sorted(pairs, key=lambda x: (x[0], MONTH_TO_NUM[x[1]]))
 
 
-def filter_incremental_pairs(year_month_pairs, earliest_date=None, latest_date=None):
+def filter_incremental_pairs(year_month_pairs, earliest_date=None, latest_date=None, existing_df=None):
+    if existing_df is not None and not existing_df.empty and "date" in existing_df.columns:
+        parsed = pd.to_datetime(existing_df["date"], errors="coerce").dropna()
+        if parsed.empty:
+            return year_month_pairs
+
+        cached_keys = set()
+        for dt in parsed:
+            cached_keys.add((int(dt.year) % 100, dt.month))
+
+        latest_dt = parsed.max()
+        latest_key = (int(latest_dt.year) % 100, int(latest_dt.month))
+
+        incremental = []
+        for year, month_name in year_month_pairs:
+            month_num = MONTH_TO_NUM.get(month_name)
+            if month_num is None:
+                continue
+            pair_key = (year, month_num)
+            # Scrape if missing from cached history, or if it is the latest month (to capture new entries)
+            if pair_key not in cached_keys or pair_key == latest_key:
+                incremental.append((year, month_name))
+        return incremental
+
     if earliest_date is None and latest_date is None:
         return year_month_pairs
 
@@ -207,11 +238,9 @@ def filter_incremental_pairs(year_month_pairs, earliest_date=None, latest_date=N
         pair_key = (year, month_num)
         should_scrape = False
 
-        # If cached data starts mid-history, backfill months strictly before the earliest month.
         if earliest_key is not None and pair_key < earliest_key:
             should_scrape = True
 
-        # Keep current behavior for new trailing data from the latest cached month onward.
         if latest_key is not None and pair_key >= latest_key:
             should_scrape = True
 
