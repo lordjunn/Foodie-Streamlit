@@ -1,5 +1,8 @@
+import logging
 import streamlit as st
+import pandas as pd
 
+from config import GITHUB_RAW_CSV_URL, REMOTE_CSV_SOURCES
 from db import (
     load_data_from_db,
     save_data_to_db,
@@ -8,13 +11,38 @@ from db import (
     get_latest_date_from_df,
     build_year_month_pairs,
     filter_incremental_pairs,
+    _normalize_df,
 )
 from scraper import scrape_data_raw, scrape_data_raw_pairs
+
+logger = logging.getLogger(__name__)
 
 
 @st.cache_data
 def convert_df(df):
     return df.to_csv(index=False).encode("utf-8")
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_remote_csv(sources=None) -> pd.DataFrame:
+    """Fetch and merge CSVs from all configured remote GitHub repositories."""
+    if sources is None:
+        sources = REMOTE_CSV_SOURCES
+
+    dfs = []
+    for name, url in sources:
+        try:
+            raw = pd.read_csv(url)
+            if not raw.empty:
+                dfs.append(raw)
+        except Exception as exc:
+            logger.warning("Could not fetch %s CSV from %s: %s", name, url, exc)
+
+    if not dfs:
+        return pd.DataFrame()
+
+    combined = pd.concat(dfs, ignore_index=True)
+    return _normalize_df(combined)
 
 
 def apply_default_image(df, default_img):
@@ -29,14 +57,31 @@ def apply_default_image(df, default_img):
 
 
 def load_or_bootstrap_data(default_years, default_months, default_img):
-    db_df = apply_default_image(load_data_from_db(), default_img)
-    if not db_df.empty:
-        return db_df
+    """
+    Multi-tier data loader:
+    1. Remote GitHub Raw CSVs (Food-MMU + Dine-With-Junn)
+    2. Local food.csv cache (offline / fallback)
+    3. Scraper bootstrap (failsafe when no CSV exists)
+    """
+    # Tier 1: Try remote GitHub raw CSVs
+    remote_df = fetch_remote_csv()
+    if not remote_df.empty:
+        # Update local backup cache
+        save_data_to_db(remote_df)
+        return apply_default_image(remote_df, default_img)
 
-    scraped = apply_default_image(scrape_data_raw(default_years, default_months), default_img)
+    # Tier 2: Try local CSV
+    db_df = load_data_from_db()
+    if not db_df.empty:
+        return apply_default_image(db_df, default_img)
+
+    # Tier 3: Scraper bootstrap
+    scraped = scrape_data_raw(default_years, default_months)
     if not scraped.empty:
         save_data_to_db(scraped)
-    return scraped
+        return apply_default_image(scraped, default_img)
+
+    return pd.DataFrame()
 
 
 def run_incremental_scrape(requested_years, requested_months, default_img):
@@ -45,13 +90,14 @@ def run_incremental_scrape(requested_years, requested_months, default_img):
     latest_date = get_latest_date_from_df(existing_df)
     all_pairs = build_year_month_pairs(requested_years, requested_months)
 
-    if earliest_date is None and latest_date is None:
+    if existing_df.empty:
         scrape_pairs = all_pairs
     else:
         scrape_pairs = filter_incremental_pairs(
             all_pairs,
             earliest_date=earliest_date,
             latest_date=latest_date,
+            existing_df=existing_df,
         )
 
     if not scrape_pairs:
