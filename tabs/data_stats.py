@@ -27,14 +27,21 @@ def _format_period_range(periods):
     return f"{start_label} to {end_label}"
 
 
-def _build_restaurant_inflation_table(df, window_months=3, min_meals=3):
+def _build_restaurant_inflation_table(
+    df,
+    window_months=3,
+    min_meals=3,
+    start_months=None,
+    end_months=None,
+):
     months = sorted(df["year_month"].dropna().unique())
     if len(months) < 2:
         return pd.DataFrame(), "", ""
 
-    window_months = max(1, min(window_months, len(months)))
-    start_months = months[:window_months]
-    end_months = months[-window_months:]
+    if start_months is None or end_months is None:
+        window_months = max(1, min(window_months, len(months)))
+        start_months = months[:window_months]
+        end_months = months[-window_months:]
 
     start_df = df[df["year_month"].isin(start_months)]
     end_df = df[df["year_month"].isin(end_months)]
@@ -188,47 +195,134 @@ def render_data_stats(filtered_df, convert_df):
         if len(months) < 2:
             st.info("Need at least 2 months of data to compare restaurant prices.")
         else:
-            max_window = min(6, len(months))
-            default_window = min(3, max_window)
-            col_a, col_b, col_c = st.columns(3)
-            with col_a:
-                window_months = st.slider(
-                    "Window months",
-                    min_value=1,
-                    max_value=max_window,
-                    value=default_window,
-                    key="inflation_window",
-                )
-            with col_b:
-                min_meals = st.slider(
-                    "Min meals per period",
-                    min_value=1,
-                    max_value=10,
-                    value=3,
-                    key="inflation_min_meals",
-                )
-            with col_c:
-                sort_choice = st.selectbox(
-                    "Sort",
-                    [
-                        "Biggest increase",
-                        "Biggest decrease",
-                        "Largest absolute change",
-                    ],
-                    key="inflation_sort",
-                )
-
-            top_n = st.slider(
-                "Top rows to show",
-                min_value=5,
-                max_value=30,
-                value=15,
-                key="inflation_top_n",
+            mode = st.radio(
+                "Comparison Mode",
+                ["Rolling Window (First N vs Last N)", "Custom Period Range (A vs B)"],
+                horizontal=True,
+                key="inflation_mode",
             )
+
+            start_months = None
+            end_months = None
+            window_months = 3
+
+            if mode == "Rolling Window (First N vs Last N)":
+                max_window = min(6, len(months))
+                default_window = min(3, max_window)
+                col_a, col_b, col_c = st.columns(3)
+                with col_a:
+                    window_months = st.slider(
+                        "Window months",
+                        min_value=1,
+                        max_value=max_window,
+                        value=default_window,
+                        key="inflation_window",
+                    )
+                with col_b:
+                    min_meals = st.slider(
+                        "Min meals per period",
+                        min_value=1,
+                        max_value=10,
+                        value=3,
+                        key="inflation_min_meals",
+                    )
+                with col_c:
+                    sort_choice = st.selectbox(
+                        "Sort",
+                        [
+                            "Biggest increase",
+                            "Biggest decrease",
+                            "Largest absolute change",
+                        ],
+                        key="inflation_sort",
+                    )
+            else:
+                month_labels = {m: _format_period_label(m) for m in months}
+                col_p1, col_p2, col_p3, col_p4 = st.columns(4)
+                with col_p1:
+                    p_a_start = st.selectbox(
+                        "Period A Start",
+                        months,
+                        index=0,
+                        format_func=lambda m: month_labels[m],
+                        key="inf_a_start",
+                    )
+                with col_p2:
+                    p_a_end = st.selectbox(
+                        "Period A End",
+                        months,
+                        index=min(2, len(months) - 1),
+                        format_func=lambda m: month_labels[m],
+                        key="inf_a_end",
+                    )
+                with col_p3:
+                    p_b_start = st.selectbox(
+                        "Period B Start",
+                        months,
+                        index=max(0, len(months) - 3),
+                        format_func=lambda m: month_labels[m],
+                        key="inf_b_start",
+                    )
+                with col_p4:
+                    p_b_end = st.selectbox(
+                        "Period B End",
+                        months,
+                        index=len(months) - 1,
+                        format_func=lambda m: month_labels[m],
+                        key="inf_b_end",
+                    )
+
+                start_months = [m for m in months if min(p_a_start, p_a_end) <= m <= max(p_a_start, p_a_end)]
+                end_months = [m for m in months if min(p_b_start, p_b_end) <= m <= max(p_b_start, p_b_end)]
+
+                col_b, col_c = st.columns(2)
+                with col_b:
+                    min_meals = st.slider(
+                        "Min meals per period",
+                        min_value=1,
+                        max_value=10,
+                        value=2,
+                        key="inflation_min_meals_custom",
+                    )
+                with col_c:
+                    sort_choice = st.selectbox(
+                        "Sort",
+                        [
+                            "Biggest increase",
+                            "Biggest decrease",
+                            "Largest absolute change",
+                        ],
+                        key="inflation_sort_custom",
+                    )
+
+            col_f1, col_f2 = st.columns([2, 1])
+            with col_f1:
+                all_rests = sorted(inflation_df["restaurant_name"].dropna().unique().tolist())
+                selected_rests = st.multiselect(
+                    "Filter specific restaurants (leave empty for Top N)",
+                    options=all_rests,
+                    key="inflation_restaurants",
+                )
+            with col_f2:
+                top_n = st.slider(
+                    "Top rows to show",
+                    min_value=5,
+                    max_value=30,
+                    value=15,
+                    key="inflation_top_n",
+                    disabled=bool(selected_rests),
+                )
 
             table, start_label, end_label = _build_restaurant_inflation_table(
-                inflation_df, window_months=window_months, min_meals=min_meals
+                inflation_df,
+                window_months=window_months,
+                min_meals=min_meals,
+                start_months=start_months,
+                end_months=end_months,
             )
+
+            if not table.empty and selected_rests:
+                table = table[table["Restaurant"].isin(selected_rests)]
 
             if table.empty:
                 st.info("Not enough restaurant activity in both periods.")
