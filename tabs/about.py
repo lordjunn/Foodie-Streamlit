@@ -88,6 +88,18 @@ personal food spending data from a custom food logging website.
     )
 
     st.markdown("---")
+
+    st.subheader("🗺️ Future Plans & Roadmap")
+    st.markdown(
+        """
+- **🎨 UI Refresh & Framework Evaluation** — Refresh the overall visual layout and polish; evaluate alternatives if Streamlit's layout constraints become limiting.
+- **🍜 Food Generalisation Inflation Tracker** — Group equivalent dishes across different stalls and spellings (e.g., *Roti Kahwin*, *Nasi Goreng Biasa*) to track true dish-level price inflation over time.
+- **💬 "Ask Your Food Data Anything"** — Natural-language Q&A over all 5,000+ meals translated into live Pandas queries.
+- **📅 AI Weekly Dining & Budget Planner** — Generate a balanced Monday–Sunday meal schedule within a target weekly budget.
+        """
+    )
+
+    st.markdown("---")
     st.caption(
         "Built with ❤️ using Streamlit · "
         "[Source Code](https://github.com/lordjunn/Foodie-Streamlit) · "
