@@ -1,11 +1,7 @@
-# Theme is left unset so users can toggle Light / Dark / System
-# via the built-in menu (☰ → Settings → Theme).
-#
-# To use a custom theme instead, uncomment below (replaces the toggle):
-# [theme]
-# base = "light"
-# primaryColor = "#FF6B6B"
-# backgroundColor = "#FFFFFF"
-# secondaryBackgroundColor = "#F5F5F5"
-# textColor = "#262730"
-# font = "sans serif"
+[theme]
+base = "dark"
+primaryColor = "#FF6B4A"
+backgroundColor = "#0F1117"
+secondaryBackgroundColor = "#181C26"
+textColor = "#F1F5F9"
+font = "sans serif"
