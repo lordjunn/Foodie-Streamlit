@@ -16,3 +16,6 @@ scikit-learn
 rich==14.2.0
 markdown-it-py==4.0.0
 pygments==2.19.2
+pytest
+google-genai
+google-genai
